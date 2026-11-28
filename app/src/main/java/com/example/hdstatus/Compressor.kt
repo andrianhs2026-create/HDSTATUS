@@ -25,12 +25,22 @@ val PRESETS = listOf(
     Preset("720p 1.2M", 720, 1_200_000, 30),
     Preset("720p 1.8M", 720, 1_800_000, 30),
 )
+val TEST_PRESETS = listOf(
+    Preset("T1_720p_4000k", 720, 4_000_000, 30),
+    Preset("T2_720p_2000k", 720, 2_000_000, 30),
+    Preset("T3_720p_1000k", 720, 1_000_000, 30),
+    Preset("T4_720p_600k", 720, 600_000, 30),
+    Preset("T5_540p_800k", 540, 800_000, 30),
+    Preset("T6_540p_500k", 540, 500_000, 30),
+)
 const val SEGMENT_MS = 30_000L
 const val IMAGE_MS = 5_000L
 
 @OptIn(UnstableApi::class)
 object Compressor {
     fun isImage(ctx: Context, uri: Uri) = ctx.contentResolver.getType(uri)?.startsWith("image/") == true
+
+    fun clearOutput(ctx: Context) { File(ctx.cacheDir, "out").deleteRecursively() }
 
     private fun durationMs(ctx: Context, uri: Uri): Long {
         val r = MediaMetadataRetriever()
@@ -40,7 +50,6 @@ object Compressor {
         } finally { r.release() }
     }
 
-    /** Lebar x tinggi sebagaimana terlihat di layar (rotasi sudah diperhitungkan). */
     private fun displaySize(ctx: Context, uri: Uri): Pair<Int, Int> {
         if (isImage(ctx, uri)) {
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -57,15 +66,18 @@ object Compressor {
         } finally { r.release() }
     }
 
-    /** Tinggi target: portrait 720 -> 1280, landscape 720 -> 720. Tidak memperbesar video kecil. */
     private fun targetHeight(w: Int, h: Int, p: Preset): Int {
         val wanted = if (h >= w) p.shortSide * 16 / 9 else p.shortSide
         val t = if (h > 0) minOf(wanted, h) else wanted
         return (t - t % 2).coerceAtLeast(2)
     }
 
-    suspend fun process(ctx: Context, uri: Uri, p: Preset, onProgress: (Float) -> Unit): List<File> {
-        val dir = File(ctx.cacheDir, "out").apply { deleteRecursively(); mkdirs() }
+    suspend fun process(
+        ctx: Context, uri: Uri, p: Preset,
+        tag: String = "status", maxSegments: Int = Int.MAX_VALUE,
+        onProgress: (Float) -> Unit
+    ): List<File> {
+        val dir = File(ctx.cacheDir, "out").apply { mkdirs() }
         val (sw, sh) = displaySize(ctx, uri)
         val fx = Effects(
             emptyList(),
@@ -88,10 +100,10 @@ object Compressor {
                 ).build()
                 items += EditedMediaItem.Builder(mi).setEffects(fx).build()
                 s = e
-            } while (s < total)
+            } while (s < total && items.size < maxSegments)
         }
         return items.mapIndexed { i, item ->
-            val out = File(dir, "status_${i + 1}.mp4")
+            val out = File(dir, "${tag}_${i + 1}.mp4")
             export(ctx, item, p, out) { onProgress((i + it) / items.size) }
             out
         }
