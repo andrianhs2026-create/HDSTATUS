@@ -1,6 +1,7 @@
 package com.example.hdstatus
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
@@ -39,11 +40,39 @@ object Compressor {
         } finally { r.release() }
     }
 
+    /** Lebar x tinggi sebagaimana terlihat di layar (rotasi sudah diperhitungkan). */
+    private fun displaySize(ctx: Context, uri: Uri): Pair<Int, Int> {
+        if (isImage(ctx, uri)) {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+            return o.outWidth to o.outHeight
+        }
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(ctx, uri)
+            val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: 0
+            val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: 0
+            val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0
+            if (rot == 90 || rot == 270) h to w else w to h
+        } finally { r.release() }
+    }
+
+    /** Tinggi target: portrait 720 -> 1280, landscape 720 -> 720. Tidak memperbesar video kecil. */
+    private fun targetHeight(w: Int, h: Int, p: Preset): Int {
+        val wanted = if (h >= w) p.shortSide * 16 / 9 else p.shortSide
+        val t = if (h > 0) minOf(wanted, h) else wanted
+        return (t - t % 2).coerceAtLeast(2)
+    }
+
     suspend fun process(ctx: Context, uri: Uri, p: Preset, onProgress: (Float) -> Unit): List<File> {
         val dir = File(ctx.cacheDir, "out").apply { deleteRecursively(); mkdirs() }
+        val (sw, sh) = displaySize(ctx, uri)
         val fx = Effects(
             emptyList(),
-            listOf(FrameDropEffect.createDefaultFrameDropEffect(p.fps.toFloat()), Presentation.createForShortSide(p.shortSide))
+            listOf(
+                FrameDropEffect.createDefaultFrameDropEffect(p.fps.toFloat()),
+                Presentation.createForHeight(targetHeight(sw, sh, p))
+            )
         )
         val items = mutableListOf<EditedMediaItem>()
         if (isImage(ctx, uri)) {
