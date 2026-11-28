@@ -21,9 +21,9 @@ import kotlin.coroutines.resumeWithException
 
 data class Preset(val name: String, val shortSide: Int, val videoBitrate: Int, val fps: Int)
 val PRESETS = listOf(
-    Preset("Hemat", 540, 1_500_000, 30),
-    Preset("HD Seimbang", 720, 2_500_000, 30),
-    Preset("HD Maks", 720, 3_500_000, 30),
+    Preset("540p 1.0M", 540, 1_000_000, 30),
+    Preset("720p 1.2M", 720, 1_200_000, 30),
+    Preset("720p 1.8M", 720, 1_800_000, 30),
 )
 const val SEGMENT_MS = 30_000L
 const val IMAGE_MS = 5_000L
